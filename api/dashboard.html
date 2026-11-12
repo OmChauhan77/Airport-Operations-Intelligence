@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-Camera People Counting</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: #0d1117; color: #e6edf3;
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  .metrics { display: flex; gap: 24px; margin-bottom: 16px; }
+  .metric {
+    background: #161b22; border: 1px solid #30363d; border-radius: 8px;
+    padding: 12px 20px; text-align: center; min-width: 110px;
+  }
+  .metric .value { font-size: 30px; font-weight: 700; color: #3fb950; }
+  .metric .label { font-size: 12px; color: #8b949e; text-transform: uppercase; letter-spacing: .05em; }
+  .status { font-size: 13px; color: #8b949e; margin-bottom: 12px; }
+  .status .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #f85149; margin-right: 6px; }
+  .status .dot.on { background: #3fb950; }
+  .wrap { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
+  #map { border: 1px solid #30363d; border-radius: 8px; background: #0a0e13; }
+  #list {
+    background: #161b22; border: 1px solid #30363d; border-radius: 8px;
+    min-width: 240px; max-height: 780px; overflow: auto;
+  }
+  #list table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  #list th, #list td { padding: 6px 10px; text-align: right; border-bottom: 1px solid #21262d; }
+  #list th:first-child, #list td:first-child { text-align: left; }
+  #list th { position: sticky; top: 0; background: #161b22; color: #8b949e; font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>Multi-Camera Ground-Plane Tracking &mdash; WILDTRACK</h1>
+
+  <div class="metrics">
+    <div class="metric"><div class="value" id="count">0</div><div class="label">People</div></div>
+    <div class="metric"><div class="value" id="cameras">0</div><div class="label">Cameras</div></div>
+    <div class="metric"><div class="value" id="frame">-</div><div class="label">Frame</div></div>
+    <div class="metric"><div class="value" id="time">0.0</div><div class="label">t (s)</div></div>
+  </div>
+
+  <div class="status"><span class="dot" id="dot"></span><span id="status">Connecting…</span></div>
+
+  <div class="wrap">
+    <canvas id="map" width="360" height="1080"></canvas>
+    <div id="list">
+      <table>
+        <thead><tr><th>ID</th><th>X (m)</th><th>Y (m)</th><th>Views</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+  // WILDTRACK ground plane (meters)
+  const XMIN = -3.0, XMAX = 9.0, YMIN = -9.0, YMAX = 27.0;
+  const canvas = document.getElementById('map');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  function toXY(x, y) {
+    return [
+      (x - XMIN) / (XMAX - XMIN) * W,
+      (y - YMIN) / (YMAX - YMIN) * H,
+    ];
+  }
+
+  function draw(people) {
+    ctx.clearRect(0, 0, W, H);
+    // grid
+    ctx.strokeStyle = '#1f2630'; ctx.lineWidth = 1;
+    for (let gx = XMIN; gx <= XMAX; gx += 1) {
+      const [px] = toXY(gx, 0);
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
+    }
+    for (let gy = YMIN; gy <= YMAX; gy += 1) {
+      const [, py] = toXY(0, gy);
+      ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke();
+    }
+    // people
+    for (const p of people) {
+      const [px, py] = toXY(p.x, p.y);
+      ctx.fillStyle = '#3fb950';
+      ctx.strokeStyle = '#0d1117'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0d1117';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(p.global_id), px, py + 4);
+    }
+    // axis labels
+    ctx.fillStyle = '#8b949e'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText('X: -3 … 9 m', 6, 12);
+    ctx.fillText('Y: -9 … 27 m', 6, 24);
+  }
+
+  function renderRows(people) {
+    const rows = document.getElementById('rows');
+    rows.innerHTML = '';
+    for (const p of people) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${p.global_id}</td><td>${p.x.toFixed(2)}</td><td>${p.y.toFixed(2)}</td><td>${p.visible_in.length}</td>`;
+      rows.appendChild(tr);
+    }
+  }
+
+  function setStatus(on, text) {
+    document.getElementById('dot').classList.toggle('on', on);
+    document.getElementById('status').textContent = text;
+  }
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${proto}://${location.host}/ws/tracking`);
+    ws.onopen = () => setStatus(true, 'Live (receiving updates)');
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type !== 'update') return;
+      document.getElementById('count').textContent = msg.unique_count;
+      document.getElementById('cameras').textContent = msg.active_cameras;
+      document.getElementById('frame').textContent = msg.frame_index;
+      document.getElementById('time').textContent = msg.timestamp.toFixed(1);
+      draw(msg.people);
+      renderRows(msg.people);
+    };
+    ws.onclose = () => { setStatus(false, 'Disconnected — retrying…'); setTimeout(connect, 1500); };
+    ws.onerror = () => ws.close();
+  }
+
+  connect();
+</script>
+</body>
+</html>

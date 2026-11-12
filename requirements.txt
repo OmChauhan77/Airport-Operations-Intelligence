@@ -1,0 +1,17 @@
+# Core
+numpy>=1.24
+scipy>=1.10
+opencv-python>=4.8
+pyyaml>=6.0
+tqdm>=4.65
+
+# Detection + local tracking
+ultralytics>=8.0          # YOLO models (pulls in torch)
+supervision>=0.16         # ByteTrack (optional; falls back to built-in IoU tracker)
+
+# Visualization
+matplotlib>=3.7
+
+# API (optional; only needed for `main.py serve`)
+fastapi>=0.100
+uvicorn[standard]>=0.23

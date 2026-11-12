@@ -1,0 +1,46 @@
+# Multi-camera people counting & ground-plane tracking (WILDTRACK)
+# Internal ground-plane coordinates are expressed in METERS.
+# The WILDTRACK calibration files use CENTIMETERS (origin -300,-90 cm); the
+# loader converts automatically.
+
+dataset:
+  # Root folder containing Image_subsets/, calibrations/, annotations_positions/
+  root: "C:/path/to/Wildtrack"
+  # Annotated frames are every 5th stored frame (2 fps). dt is used by the
+  # Kalman filter / velocity estimates.
+  fps: 2
+  dt: 0.5
+
+detection:
+  model: "yolov8n.pt"     # or yolov8s.pt / yolov8m.pt / yolov8x.pt
+  confidence: 0.5
+  imgsz: 1280             # inference size; native frames are 1920x1080
+  classes: [0]            # COCO person class
+  device: "auto"          # "auto" | "cpu" | "cuda:0"
+
+local_tracking:
+  tracker: "bytetrack"    # "bytetrack" (supervision) or "iou" fallback
+
+calibration:
+  # Ground-plane grid definition used by the annotations (informational).
+  grid: [1440, 480]       # (X, Y) cells
+  origin_cm: [-300, -90]
+  step_cm: 2.5
+
+fusion:
+  gate: 0.8               # meters; max ground distance to merge two views
+  use_velocity: false     # velocity gating hurts fusion (noisy per-camera velocity)
+  velocity_gate: 1.5      # m/s; only used when use_velocity is true
+  ground_margin: 1.0      # meters; reject projections outside the annotated area
+  min_views: 1            # min cameras a fused person must be seen in (>=2 cuts FP, costs recall)
+
+global_tracking:
+  association_gate: 1.0   # meters; max pred-vs-observation distance
+  lost_timeout: 1.5       # seconds before a track is expired
+  min_hits: 2             # frames before a track is confirmed/active
+  process_noise: 0.05     # Kalman process noise (m)
+  measurement_noise: 0.3  # Kalman measurement noise (m)
+
+evaluation:
+  gate: 0.5               # meters; matching radius for pred<->gt
+  output_dir: "output"
