@@ -7,12 +7,14 @@ import os
 from typing import Optional
 
 from detection.person_detector import PersonDetector
-from geometry.projection import image_to_ground
+from geometry.projection import camera_fov, camera_position, image_to_ground
 from ingestion.camera_manager import CameraManager
 from tracking.fusion import FusedObservation, fuse_observations
 from tracking.global_tracker import GlobalTracker
 from tracking.local_tracker import LocalTracker, Observation
 from wildtrack.dataset import CAMERA_NAMES, GROUND_BOUNDS, WildtrackDataset
+
+WILDTRACK_IMG_SIZE = (1920, 1080)
 
 
 class TrackingPipeline:
@@ -64,6 +66,40 @@ class TrackingPipeline:
         # Ground-plane velocity estimation per (camera_id, local_id).
         self._last_ground: dict[tuple[int, int], tuple[float, float, float]] = {}
 
+        # Cameras disabled at runtime (excluded from tracking).
+        self.disabled_cameras: set[int] = set()
+
+    # ------------------------------------------------------------------ #
+    def set_camera_enabled(self, cam_id: int, enabled: bool) -> bool:
+        """Enable/disable a camera at runtime; returns the new enabled state."""
+        if enabled:
+            self.disabled_cameras.discard(cam_id)
+        else:
+            self.disabled_cameras.add(cam_id)
+        return enabled
+
+    def toggle_camera(self, cam_id: int) -> bool:
+        enabled = cam_id in self.disabled_cameras
+        return self.set_camera_enabled(cam_id, enabled)
+
+    def camera_metadata(self, img_w: int = WILDTRACK_IMG_SIZE[0], img_h: int = WILDTRACK_IMG_SIZE[1]) -> list[dict]:
+        """Static per-camera metadata: name, ground position, and field of view."""
+        meta = []
+        for cam_id in range(len(CAMERA_NAMES)):
+            calib = self.dataset.get_calibration(cam_id)
+            pos = camera_position(calib)
+            fov = camera_fov(calib, img_w, img_h, GROUND_BOUNDS, self.ground_margin)
+            meta.append(
+                {
+                    "id": cam_id,
+                    "name": CAMERA_NAMES[cam_id],
+                    "position": [round(pos[0], 3), round(pos[1], 3)],
+                    "fov": fov,
+                    "enabled": cam_id not in self.disabled_cameras,
+                }
+            )
+        return meta
+
     # ------------------------------------------------------------------ #
     def process_frame(
         self,
@@ -74,6 +110,8 @@ class TrackingPipeline:
         observations: list[Observation] = []
         xmin, xmax, ymin, ymax = GROUND_BOUNDS
         for cam_id, frame in frames.items():
+            if cam_id in self.disabled_cameras:
+                continue
             dets = self.detector.detect(frame)
             for obs in self.local_trackers[cam_id].update(dets, timestamp):
                 u, v = obs.footpoint

@@ -8,31 +8,47 @@
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 24px; background: #0d1117; color: #e6edf3;
+    margin: 0; padding: 20px; background: #0d1117; color: #e6edf3;
     font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    display: flex; flex-direction: column; align-items: center;
   }
-  h1 { font-size: 20px; margin: 0 0 16px; }
-  .metrics { display: flex; gap: 24px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0 0 14px; }
+  .metrics { display: flex; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
   .metric {
     background: #161b22; border: 1px solid #30363d; border-radius: 8px;
-    padding: 12px 20px; text-align: center; min-width: 110px;
+    padding: 10px 18px; text-align: center; min-width: 100px;
   }
-  .metric .value { font-size: 30px; font-weight: 700; color: #3fb950; }
-  .metric .label { font-size: 12px; color: #8b949e; text-transform: uppercase; letter-spacing: .05em; }
+  .metric .value { font-size: 28px; font-weight: 700; color: #3fb950; }
+  .metric .label { font-size: 11px; color: #8b949e; text-transform: uppercase; letter-spacing: .05em; }
+  .controls { margin-bottom: 12px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .controls label { font-size: 13px; color: #e6edf3; display: flex; align-items: center; gap: 6px; cursor: pointer; }
   .status { font-size: 13px; color: #8b949e; margin-bottom: 12px; }
   .status .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #f85149; margin-right: 6px; }
   .status .dot.on { background: #3fb950; }
-  .wrap { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
-  #map { border: 1px solid #30363d; border-radius: 8px; background: #0a0e13; }
-  #list {
-    background: #161b22; border: 1px solid #30363d; border-radius: 8px;
-    min-width: 240px; max-height: 780px; overflow: auto;
+  .layout { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  #map {
+    border: 1px solid #30363d; border-radius: 8px; background: #0a0e13;
+    max-width: 420px; cursor: pointer;
   }
-  #list table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  #list th, #list td { padding: 6px 10px; text-align: right; border-bottom: 1px solid #21262d; }
-  #list th:first-child, #list td:first-child { text-align: left; }
-  #list th { position: sticky; top: 0; background: #161b22; color: #8b949e; font-weight: 600; }
+  .feeds { display: flex; flex-wrap: wrap; gap: 12px; flex: 1; min-width: 300px; }
+  .feed {
+    background: #161b22; border: 1px solid #30363d; border-radius: 8px; overflow: hidden;
+    width: 300px;
+  }
+  .feed .head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 10px; font-size: 12px; color: #c9d1d9; border-bottom: 1px solid #21262d;
+  }
+  .feed .head .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .feed .head button {
+    background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 5px;
+    font-size: 11px; padding: 3px 8px; cursor: pointer;
+  }
+  .feed .head button:hover { background: #30363d; }
+  .feed.off { opacity: 0.35; }
+  .feed.off .frame { background: #000; }
+  .frame { position: relative; width: 300px; height: 169px; background: #000; }
+  .frame img, .frame canvas { position: absolute; top: 0; left: 0; width: 300px; height: 169px; }
+  .legend { font-size: 12px; color: #8b949e; margin-top: 8px; max-width: 420px; }
 </style>
 </head>
 <body>
@@ -40,74 +56,235 @@
 
   <div class="metrics">
     <div class="metric"><div class="value" id="count">0</div><div class="label">People</div></div>
-    <div class="metric"><div class="value" id="cameras">0</div><div class="label">Cameras</div></div>
+    <div class="metric"><div class="value" id="cameras">0</div><div class="label">Cameras On</div></div>
     <div class="metric"><div class="value" id="frame">-</div><div class="label">Frame</div></div>
     <div class="metric"><div class="value" id="time">0.0</div><div class="label">t (s)</div></div>
   </div>
 
+  <div class="controls">
+    <label><input type="checkbox" id="bboxToggle" checked> Show bounding boxes in feeds</label>
+  </div>
+
   <div class="status"><span class="dot" id="dot"></span><span id="status">Connecting…</span></div>
 
-  <div class="wrap">
-    <canvas id="map" width="360" height="1080"></canvas>
-    <div id="list">
-      <table>
-        <thead><tr><th>ID</th><th>X (m)</th><th>Y (m)</th><th>Views</th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
+  <div class="layout">
+    <div>
+      <canvas id="map" width="420" height="900"></canvas>
+      <div class="legend">
+        Colored polygons = each camera's field of view. Click a camera marker to
+        toggle that camera on/off. Gray = disabled.
+      </div>
     </div>
+    <div class="feeds" id="feeds"></div>
   </div>
 
 <script>
-  // WILDTRACK ground plane (meters)
-  const XMIN = -3.0, XMAX = 9.0, YMIN = -9.0, YMAX = 27.0;
+  const MONITORED = { xmin: -3, xmax: 9, ymin: -9, ymax: 27 };
+  const COLORS = ['#ff6b6b','#feca57','#48dbfb','#ff9ff3','#54a0ff','#5f27cd','#1dd1a1'];
+  const PX_PER_M = 28;
+
   const canvas = document.getElementById('map');
   const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
+  const feedsEl = document.getElementById('feeds');
+  const bboxToggle = document.getElementById('bboxToggle');
 
-  function toXY(x, y) {
-    return [
-      (x - XMIN) / (XMAX - XMIN) * W,
-      (y - YMIN) / (YMAX - YMIN) * H,
-    ];
+  let cameras = [];
+  let people = [];
+  let bounds = { ...MONITORED };
+  let cameraCards = {};   // id -> {root, img, cvs, cctx}
+
+  function colorFor(id) { return COLORS[id % COLORS.length]; }
+
+  function recomputeBounds() {
+    let b = { ...MONITORED };
+    for (const c of cameras) {
+      b.xmin = Math.min(b.xmin, c.position[0]);
+      b.xmax = Math.max(b.xmax, c.position[0]);
+      b.ymin = Math.min(b.ymin, c.position[1]);
+      b.ymax = Math.max(b.ymax, c.position[1]);
+    }
+    const pad = 1.2;
+    b.xmin -= pad; b.xmax += pad; b.ymin -= pad; b.ymax += pad;
+    bounds = b;
+    canvas.width = Math.round((b.xmax - b.xmin) * PX_PER_M);
+    canvas.height = Math.round((b.ymax - b.ymin) * PX_PER_M);
   }
 
-  function draw(people) {
+  function toXY(x, y) {
+    return [(x - bounds.xmin) * PX_PER_M, (y - bounds.ymin) * PX_PER_M];
+  }
+
+  function pointInPolygon(x, y, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  function drawCoverage() {
+    const step = 0.5;
+    const enabled = cameras.filter(c => c.enabled && c.fov && c.fov.length >= 3);
+    const s = step * PX_PER_M;
+    for (let x = MONITORED.xmin; x <= MONITORED.xmax; x += step) {
+      for (let y = MONITORED.ymin; y <= MONITORED.ymax; y += step) {
+        let cov = 0;
+        for (const c of enabled) if (pointInPolygon(x, y, c.fov)) cov++;
+        const col = cov === 0 ? 'rgba(248,81,73,0.55)'
+          : cov === 1 ? 'rgba(248,160,73,0.45)'
+          : cov === 2 ? 'rgba(210,210,60,0.38)'
+          : 'rgba(63,185,80,0.30)';
+        const [px, py] = toXY(x, y);
+        ctx.fillStyle = col;
+        ctx.fillRect(px, py, s, s);
+      }
+    }
+  }
+
+  function draw() {
+    const W = canvas.width, H = canvas.height;
     ctx.clearRect(0, 0, W, H);
-    // grid
-    ctx.strokeStyle = '#1f2630'; ctx.lineWidth = 1;
-    for (let gx = XMIN; gx <= XMAX; gx += 1) {
-      const [px] = toXY(gx, 0);
+
+    // grid (1 m)
+    ctx.strokeStyle = '#1b212a'; ctx.lineWidth = 1;
+    for (let x = Math.floor(bounds.xmin); x <= bounds.xmax; x += 1) {
+      const [px] = toXY(x, 0);
       ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
     }
-    for (let gy = YMIN; gy <= YMAX; gy += 1) {
-      const [, py] = toXY(0, gy);
+    for (let y = Math.floor(bounds.ymin); y <= bounds.ymax; y += 1) {
+      const [, py] = toXY(0, y);
       ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke();
     }
+
+    // coverage heatmap (red = blind spot, orange = 1 cam, green = many)
+    drawCoverage();
+
+    // monitored area outline
+    const [rx, ry] = toXY(MONITORED.xmin, MONITORED.ymin);
+    const [rx2, ry2] = toXY(MONITORED.xmax, MONITORED.ymax);
+    ctx.strokeStyle = '#3d444d'; ctx.setLineDash([6, 4]);
+    ctx.strokeRect(rx, ry, rx2 - rx, ry2 - ry);
+    ctx.setLineDash([]);
+
+    // camera FoV + positions
+    for (const c of cameras) {
+      const col = colorFor(c.id);
+      const [px, py] = toXY(c.position[0], c.position[1]);
+      if (c.enabled && c.fov && c.fov.length >= 3) {
+        ctx.beginPath();
+        ctx.moveTo(...toXY(c.fov[0][0], c.fov[0][1]));
+        for (let i = 1; i < c.fov.length; i++) ctx.lineTo(...toXY(c.fov[i][0], c.fov[i][1]));
+        ctx.closePath();
+        ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      // camera marker
+      ctx.fillStyle = c.enabled ? col : '#6e7681';
+      ctx.strokeStyle = '#0d1117'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e6edf3'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(c.name, px + 10, py + 3);
+    }
+
     // people
     for (const p of people) {
       const [px, py] = toXY(p.x, p.y);
       ctx.fillStyle = '#3fb950';
       ctx.strokeStyle = '#0d1117'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#0d1117';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(String(p.global_id), px, py + 4);
+      ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0d1117'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(String(p.global_id), px, py + 3);
     }
-    // axis labels
-    ctx.fillStyle = '#8b949e'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
-    ctx.fillText('X: -3 … 9 m', 6, 12);
-    ctx.fillText('Y: -9 … 27 m', 6, 24);
   }
 
-  function renderRows(people) {
-    const rows = document.getElementById('rows');
-    rows.innerHTML = '';
-    for (const p of people) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${p.global_id}</td><td>${p.x.toFixed(2)}</td><td>${p.y.toFixed(2)}</td><td>${p.visible_in.length}</td>`;
-      rows.appendChild(tr);
+  function ensureCards() {
+    for (const c of cameras) {
+      if (cameraCards[c.id]) continue;
+      const root = document.createElement('div');
+      root.className = 'feed';
+      root.innerHTML = `
+        <div class="head">
+          <span><span class="swatch" style="background:${colorFor(c.id)}"></span>${c.name}</span>
+          <button>Disable</button>
+        </div>
+        <div class="frame"><img><canvas width="480" height="270"></canvas></div>`;
+      const img = root.querySelector('img');
+      const cvs = root.querySelector('canvas');
+      const btn = root.querySelector('button');
+      btn.addEventListener('click', () => toggleCamera(c.id));
+      root.dataset.id = c.id;
+      cameraCards[c.id] = { root, img, cvs, cctx: cvs.getContext('2d'), btn };
+      feedsEl.appendChild(root);
     }
+  }
+
+  function updateFeeds(feeds) {
+    // mark all cards hidden; enabled cameras with a feed get shown
+    for (const card of Object.values(cameraCards)) card.root.style.display = 'none';
+    for (const f of feeds) {
+      const card = cameraCards[f.id];
+      if (!card) continue;
+      card.root.style.display = '';
+      card.img.src = 'data:image/jpeg;base64,' + f.image;
+      card.cctx.clearRect(0, 0, card.cvs.width, card.cvs.height);
+      if (bboxToggle.checked) {
+        for (const d of f.detections) {
+          card.cctx.strokeStyle = '#3fb950'; card.cctx.lineWidth = 2;
+          card.cctx.strokeRect(d.x, d.y, d.w, d.h);
+          card.cctx.fillStyle = '#3fb950';
+          card.cctx.fillRect(d.x, d.y - 14, 34, 14);
+          card.cctx.fillStyle = '#000'; card.cctx.font = 'bold 11px sans-serif';
+          card.cctx.fillText('#' + d.id, d.x + 3, d.y - 3);
+        }
+      }
+    }
+    // update button/off state
+    for (const c of cameras) {
+      const card = cameraCards[c.id];
+      if (!card) continue;
+      card.root.classList.toggle('off', !c.enabled);
+      card.btn.textContent = c.enabled ? 'Disable' : 'Enable';
+    }
+  }
+
+  async function toggleCamera(id) {
+    try {
+      await fetch(`/api/cameras/${id}/toggle`, { method: 'POST' });
+    } catch (e) { console.error(e); }
+  }
+
+  // click on map to toggle nearest camera marker
+  canvas.addEventListener('click', (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = (ev.clientX - rect.left) * (canvas.width / rect.width);
+    const my = (ev.clientY - rect.top) * (canvas.height / rect.height);
+    let best = null, bestD = 20;
+    for (const c of cameras) {
+      const [px, py] = toXY(c.position[0], c.position[1]);
+      const d = Math.hypot(px - mx, py - my);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    if (best) toggleCamera(best.id);
+  });
+
+  bboxToggle.addEventListener('change', () => updateFeeds(lastFeeds));
+
+  let lastFeeds = [];
+
+  function onMessage(msg) {
+    if (msg.type !== 'update') return;
+    document.getElementById('count').textContent = msg.unique_count;
+    document.getElementById('cameras').textContent = msg.active_cameras;
+    document.getElementById('frame').textContent = msg.frame_index;
+    document.getElementById('time').textContent = msg.timestamp.toFixed(1);
+    cameras = msg.cameras || [];
+    people = msg.people || [];
+    lastFeeds = msg.feeds || [];
+    recomputeBounds();
+    ensureCards();
+    updateFeeds(lastFeeds);
+    draw();
   }
 
   function setStatus(on, text) {
@@ -119,16 +296,7 @@
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${proto}://${location.host}/ws/tracking`);
     ws.onopen = () => setStatus(true, 'Live (receiving updates)');
-    ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.type !== 'update') return;
-      document.getElementById('count').textContent = msg.unique_count;
-      document.getElementById('cameras').textContent = msg.active_cameras;
-      document.getElementById('frame').textContent = msg.frame_index;
-      document.getElementById('time').textContent = msg.timestamp.toFixed(1);
-      draw(msg.people);
-      renderRows(msg.people);
-    };
+    ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
     ws.onclose = () => { setStatus(false, 'Disconnected — retrying…'); setTimeout(connect, 1500); };
     ws.onerror = () => ws.close();
   }

@@ -56,3 +56,43 @@ def image_to_ground_homography(calib: CameraCalibration, u: float, v: float) -> 
 def world_cm(x_m: float, y_m: float) -> np.ndarray:
     """Meters -> centimeters homogeneous ground point [x, y, 1]."""
     return np.array([x_m * CM_PER_M, y_m * CM_PER_M, 1.0], dtype=np.float64)
+
+
+def camera_position(calib: CameraCalibration) -> tuple[float, float]:
+    """Ground-plane (x, y) of the camera center, in meters."""
+    C = (-calib.R.T @ calib.T).ravel()
+    return float(C[0] / CM_PER_M), float(C[1] / CM_PER_M)
+
+
+def camera_fov(
+    calib: CameraCalibration,
+    img_w: int,
+    img_h: int,
+    bounds: tuple[float, float, float, float],
+    margin: float = 1.0,
+    step: int = 80,
+) -> list[list[float]]:
+    """Approximate the ground-plane region a camera sees (its field of view).
+
+    Samples the image on a grid, back-projects each point onto the ground plane,
+    keeps those inside the monitored area (``bounds`` + ``margin``), and returns
+    their convex hull as a polygon ``[[x, y], ...]`` in meters. Used to visualise
+    coverage / blind spots.
+    """
+    import cv2
+
+    xmin, xmax, ymin, ymax = bounds
+    pts = []
+    for u in range(0, img_w + 1, step):
+        for v in range(0, img_h + 1, step):
+            g = image_to_ground(calib, float(u), float(v))
+            if g is None:
+                continue
+            x, y = g
+            if not (xmin - margin <= x <= xmax + margin and ymin - margin <= y <= ymax + margin):
+                continue
+            pts.append([x, y])
+    if len(pts) < 3:
+        return []
+    hull = cv2.convexHull(np.array(pts, dtype=np.float32))
+    return [[float(p[0]), float(p[1])] for p in hull[:, 0, :]]

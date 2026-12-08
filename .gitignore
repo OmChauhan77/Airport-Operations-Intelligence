@@ -1,0 +1,35 @@
+# Python bytecode and test/tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments and local environment files
+.venv/
+venv/
+ENV/
+.env
+.env.*
+!.env.example
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Downloaded dataset and generated run artifacts
+data/
+Wildtrack/
+tracking_results.json
+output/*.mp4
+
+# Model weights (keep the two weights already tracked by the project)
+*.pt
+!yolov8n.pt
+!yolov8s.pt
