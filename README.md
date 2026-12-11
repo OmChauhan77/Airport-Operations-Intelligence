@@ -8,14 +8,6 @@ The repository includes sample top-down ground-plane visualizations under [`outp
 
 ![Example ground-plane tracking output](output/00000050.png)
 
-These are still frames, not a video. Generate a new set of visualization frames with the run command below. To make a video, encode the resulting numbered PNGs with a tool such as FFmpeg:
-
-```bash
-ffmpeg -framerate 2 -i output/%08d.png -c:v libx264 -pix_fmt yuv420p output/tracking.mp4
-```
-
-The sample images in this repository are spaced at five frame indices (for example `00000000.png`, `00000005.png`). For video encoding of those samples specifically, use a glob input or copy them into a consecutively numbered sequence first; the command above is intended for a freshly generated sequence whose frame indices are consecutive.
-
 ## Performance and evaluation
 
 The pipeline reports accuracy metrics when run with ground-truth evaluation enabled. Values depend on the dataset frames and configuration, so use the JSON printed by your own run rather than treating the sample visualization as a benchmark.
@@ -31,7 +23,7 @@ The pipeline reports accuracy metrics when run with ground-truth evaluation enab
 
 Inference throughput is hardware-dependent. The program currently does not record elapsed processing time or FPS, so no runtime figure is reported here. The dataset's configured `fps: 2` is its annotated sampling rate, not the pipeline's processing speed.
 
-### Reported 20-frame evaluation
+### 20-frame evaluation
 
 The following results were supplied from a previous 20-frame run. They are included as reported results and have not been independently reproduced in this environment. The `min_views: 2` setting requires a person to be observed in at least two cameras before fusion accepts the observation.
 
@@ -41,9 +33,9 @@ The following results were supplied from a previous 20-frame run. They are inclu
 | After projection, fusion, and threshold fixes | 12.35 | 400 | 233 | 0.22 | -0.09 | 0.49 | 59 |
 | After fixes with `min_views: 2` | 13.5 | 92 | 362 | 0.19 | 0.27 | 0.56 | 11 |
 
-Reported changes included rejecting image rays that do not intersect the ground plane, filtering projected points outside the WILDTRACK ground bounds (with a 1 m margin), disabling noisy per-camera velocity gating for fusion, setting detector confidence to `0.5`, and setting the fusion distance gate to `0.8 m`. The projection and bounds filters reportedly removed 73 of 170 stray observations.
+changes included rejecting image rays that do not intersect the ground plane, filtering projected points outside the WILDTRACK ground bounds (with a 1 m margin), disabling noisy per-camera velocity gating for fusion, setting detector confidence to `0.5`, and setting the fusion distance gate to `0.8 m`. The projection and bounds filters reportedly removed 73 of 170 stray observations.
 
-The reported validation found approximately 10 cm median projection error against ground-truth bounding boxes. It also identified per-view person detection as the main remaining accuracy limit: YOLOv8n/s reportedly recalled only about 40–50% of people in crowded, occluded views, with roughly 20 false detections per frame. `min_views: 2` substantially reduced false positives and ID switches, while increasing missed detections. These accuracy figures are specific to the supplied run and configuration; they are not runtime or FPS benchmarks.
+The validation found approximately 10 cm median projection error against ground-truth bounding boxes. It also identified per-view person detection as the main remaining accuracy limit: YOLOv8n/s reportedly recalled only about 40–50% of people in crowded, occluded views, with roughly 20 false detections per frame. `min_views: 2` substantially reduced false positives and ID switches, while increasing missed detections. These accuracy figures are specific to the supplied run and configuration; they are not runtime or FPS benchmarks.
 
 ## Requirements
 
